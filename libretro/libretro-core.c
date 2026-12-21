@@ -2062,6 +2062,14 @@ bool retro_load_game(const struct retro_game_info* info)
 
     UpdateExternalPalette();
 
+    /* The machine starts in the TV system the options chose, as it ran it
+     * from the first frame on, so a state saved before that frame holds
+     * it. The machine's own default is PAL; applied only by the first
+     * retro_run(), it left a state saved before then naming PAL, and a
+     * load of it, a rollback to the start, turned an NTSC game into a PAL
+     * one. The first retro_run() still tells the frontend the frame rate. */
+    Atari800_SetTVMode(CURRENT_TV);
+
     return true;
 }
 

@@ -47,6 +47,9 @@
 #ifdef EVENT_RECORDING
 #include <zlib.h>
 #endif
+#if defined(__LIBRETRO__)
+#include "statesav.h"
+#endif
 
 #if defined(DREAMCAST) || defined(__LIBRETRO__)
 extern int Atari_POT(int);
@@ -133,6 +136,18 @@ static int cx85_port = 1;
 
 static int max_scanline_counter;
 static int scanline_counter;
+
+/* What INPUT_Frame() carries from one frame to the next: the key it last
+   handed to POKEY (a key held down is handed over once), whether Break, or
+   the 5200's second button, was held, where each stick last pointed (to
+   resolve two opposite directions held together), the mouse buttons, and
+   which of the 5200 keypad's two missing scan lines the next key leaves
+   out. */
+static int last_key_code = AKEY_NONE;
+static int last_key_break = 0;
+static UBYTE last_stick[4] = {INPUT_STICK_CENTRE, INPUT_STICK_CENTRE, INPUT_STICK_CENTRE, INPUT_STICK_CENTRE};
+static int last_mouse_buttons = 0;
+static int bit5_5200 = 0;
 
 #ifdef EVENT_RECORDING
 static gzFile recordfp = NULL; /*output file for input recording*/
@@ -444,10 +459,6 @@ static UBYTE mouse_step(void)
 void INPUT_Frame(void)
 {
 	int i;
-	static int last_key_code = AKEY_NONE;
-	static int last_key_break = 0;
-	static UBYTE last_stick[4] = {INPUT_STICK_CENTRE, INPUT_STICK_CENTRE, INPUT_STICK_CENTRE, INPUT_STICK_CENTRE};
-	static int last_mouse_buttons = 0;
 
 	scanline_counter = 10000;	/* do nothing in INPUT_Scanline() */
 
@@ -526,7 +537,6 @@ void INPUT_Frame(void)
 		/* Bit 5 is different for each keypress because it is one
 		 * of the missing lines. */
 		if (Atari800_machine_type == Atari800_MACHINE_5200) {
-			static int bit5_5200 = 0;
 			if (bit5_5200) {
 				INPUT_key_code &= ~0x20;
 			}
@@ -1073,3 +1083,45 @@ void INPUT_DrawMousePointer(void)
 }
 
 #endif /* CURSES_BASIC */
+
+#if defined(__LIBRETRO__)
+/* The input's memory between frames goes in the save state, so the frames
+   that follow a loaded state take the same keys and stick moves as the
+   frames that followed the save: a key held across the load is not handed
+   to POKEY a second time, and one first pressed after it is not lost. The
+   paddles' and the mouse's positions, which the frontend moves by steps,
+   go with it. */
+void Retro_INPUT_StateSave(void)
+{
+	Retro_SaveINT(&last_key_code, 1);
+	Retro_SaveINT(&last_key_break, 1);
+	Retro_SaveUBYTE(last_stick, 4);
+	Retro_SaveINT(&last_mouse_buttons, 1);
+	Retro_SaveINT(&bit5_5200, 1);
+	Retro_SaveUBYTE(POKEY_POT_input, 8);
+	Retro_SaveINT(&mouse_x, 1);
+	Retro_SaveINT(&mouse_y, 1);
+	Retro_SaveINT(&mouse_move_x, 1);
+	Retro_SaveINT(&mouse_move_y, 1);
+	Retro_SaveINT(&mouse_pen_show_pointer, 1);
+	Retro_SaveINT(&mouse_last_right, 1);
+	Retro_SaveINT(&mouse_last_down, 1);
+}
+
+void Retro_INPUT_StateRead(void)
+{
+	Retro_ReadINT(&last_key_code, 1);
+	Retro_ReadINT(&last_key_break, 1);
+	Retro_ReadUBYTE(last_stick, 4);
+	Retro_ReadINT(&last_mouse_buttons, 1);
+	Retro_ReadINT(&bit5_5200, 1);
+	Retro_ReadUBYTE(POKEY_POT_input, 8);
+	Retro_ReadINT(&mouse_x, 1);
+	Retro_ReadINT(&mouse_y, 1);
+	Retro_ReadINT(&mouse_move_x, 1);
+	Retro_ReadINT(&mouse_move_y, 1);
+	Retro_ReadINT(&mouse_pen_show_pointer, 1);
+	Retro_ReadINT(&mouse_last_right, 1);
+	Retro_ReadINT(&mouse_last_down, 1);
+}
+#endif /* __LIBRETRO__ */

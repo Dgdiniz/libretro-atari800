@@ -2015,4 +2015,62 @@ void Retro_SIO_StateRead(void)
 		}
 	}
 }
+
+/* What SIO carries from one frame to the next: the wait before sector 1
+   is read again, the transfer in progress on the serial bus (its frame,
+   the bytes sent or still to send), and the generator that decides how
+   a weak sector reads. */
+void Retro_SIO_StateSaveMore(void)
+{
+	UBYTE random[4];
+
+#ifndef NO_SECTOR_DELAY
+	Retro_SaveINT(&delay_counter, 1);
+	Retro_SaveINT(&last_ypos, 1);
+#else
+	{ int none = 0; Retro_SaveINT(&none, 1); Retro_SaveINT(&none, 1); }
+#endif
+	Retro_SaveINT(&TransferStatus, 1);
+	Retro_SaveINT(&CommandIndex, 1);
+	Retro_SaveUBYTE(CommandFrame, 6);
+	Retro_SaveINT(&DataIndex, 1);
+	Retro_SaveINT(&ExpectedBytes, 1);
+	if (ExpectedBytes > 0 && ExpectedBytes <= (int) sizeof(DataBuffer))
+		Retro_SaveUBYTE(DataBuffer, ExpectedBytes);
+	random[0] = (UBYTE) (bad_sector_state & 0xff);
+	random[1] = (UBYTE) ((bad_sector_state >> 8) & 0xff);
+	random[2] = (UBYTE) ((bad_sector_state >> 16) & 0xff);
+	random[3] = (UBYTE) ((bad_sector_state >> 24) & 0xff);
+	Retro_SaveUBYTE(random, 4);
+}
+
+void Retro_SIO_StateReadMore(void)
+{
+	int delay = 0, ypos = 0, expected = 0;
+	UBYTE random[4];
+
+	Retro_ReadINT(&delay, 1);
+	Retro_ReadINT(&ypos, 1);
+#ifndef NO_SECTOR_DELAY
+	delay_counter = delay;
+	last_ypos = ypos;
+#endif
+	Retro_ReadINT(&TransferStatus, 1);
+	Retro_ReadINT(&CommandIndex, 1);
+	Retro_ReadUBYTE(CommandFrame, 6);
+	Retro_ReadINT(&DataIndex, 1);
+	Retro_ReadINT(&expected, 1);
+	if (expected < 0 || expected > (int) sizeof(DataBuffer)
+	 || CommandIndex < 0 || CommandIndex > 6 || DataIndex < 0 || DataIndex > (int) sizeof(DataBuffer)) {
+		Retro_StateFail();
+		return;
+	}
+	ExpectedBytes = expected;
+	if (expected > 0)
+		Retro_ReadUBYTE(DataBuffer, expected);
+	memset(random, 0, sizeof(random));
+	Retro_ReadUBYTE(random, 4);
+	bad_sector_state = (unsigned long) random[0] | ((unsigned long) random[1] << 8)
+		| ((unsigned long) random[2] << 16) | ((unsigned long) random[3] << 24);
+}
 #endif /* __LIBRETRO__ */

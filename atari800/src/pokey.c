@@ -914,9 +914,17 @@ void Retro_POKEY_StateSave(void)
 	Retro_SaveUBYTE(&POKEY_irq_pending_mask, 1);
 	Retro_SaveINT(&irq_15khz_phase, 1);
 #endif
+
+	/* How far the pots have been scanned since the last POTGO, which the
+	   POT and ALLPOT registers read; the serial and keyboard status, whose
+	   error bits stay set until SKRES; and the last byte the serial port
+	   took in. */
+	Retro_SaveINT(&pot_scanline, 1);
+	Retro_SaveUBYTE(&POKEY_SKSTAT, 1);
+	Retro_SaveUBYTE(&POKEY_SERIN, 1);
 }
 
-void Retro_POKEY_StateRead(void)
+void Retro_POKEY_StateRead(UBYTE version)
 {
 	int i, shift_key, keypressed;
 	UWORD random_scanline_counter_lo = 0;
@@ -958,5 +966,13 @@ void Retro_POKEY_StateRead(void)
 	Retro_ReadUBYTE(&POKEY_irq_pending_mask, 1);
 	Retro_ReadINT(&irq_15khz_phase, 1);
 #endif
+
+	if (version >= 14) {
+		Retro_ReadINT(&pot_scanline, 1);
+		if (pot_scanline < 0 || pot_scanline > 228)
+			pot_scanline = 228;
+		Retro_ReadUBYTE(&POKEY_SKSTAT, 1);
+		Retro_ReadUBYTE(&POKEY_SERIN, 1);
+	}
 }
 #endif /* __LIBRETRO__ */

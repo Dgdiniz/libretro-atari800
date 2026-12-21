@@ -79,7 +79,7 @@ int Retro_SaveState_Size = 0;
 #include "xep80.h"
 #endif
 
-#define SAVE_VERSION_NUMBER 13 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames, 13 the sound between frames */
+#define SAVE_VERSION_NUMBER 14 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames, 13 the sound between frames, 14 POKEY's pot scan, SKSTAT and SERIN */
 
 #if defined(MEMCOMPR) || defined(LIBATARI800)
 /* libatari800 pretends to care about libz but it doesn't */
@@ -585,7 +585,7 @@ int Retro_ReadAtariState(const uint8_t* data, size_t size)
 	Retro_CPU_StateRead(SaveVerbose, StateVersion);
 	Retro_GTIA_StateRead(StateVersion);
 	Retro_PIA_StateRead(StateVersion);
-	Retro_POKEY_StateRead();
+	Retro_POKEY_StateRead(StateVersion);
 	if (StateVersion >= 6) {
 #ifdef XEP80_EMULATION
 		/* XEP80_StateRead(); */

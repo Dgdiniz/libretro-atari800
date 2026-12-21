@@ -134,6 +134,24 @@ void ESC_Remove(UBYTE esc_code)
 	esc_function[esc_code] = NULL;
 }
 
+#if defined(__LIBRETRO__)
+UWORD ESC_GetAddress(UBYTE esc_code)
+{
+	return esc_address[esc_code];
+}
+
+ESC_FunctionType ESC_GetFunction(UBYTE esc_code)
+{
+	return esc_function[esc_code];
+}
+
+void ESC_Set(UWORD address, UBYTE esc_code, ESC_FunctionType function)
+{
+	esc_address[esc_code] = address;
+	esc_function[esc_code] = function;
+}
+#endif
+
 void ESC_Run(UBYTE esc_code)
 {
 	if (esc_address[esc_code] == CPU_regPC - 2 && esc_function[esc_code] != NULL) {

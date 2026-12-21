@@ -55,6 +55,7 @@ int Retro_SaveState_Size = 0;
 #include "atari.h"
 #include "statesav.h"
 #include "antic.h"
+#include "binload.h"
 #include "cartridge.h"
 #include "cassette.h"
 #include "cpu.h"
@@ -498,8 +499,9 @@ void StateSav_ReadFNAME(char *filename)
    SAVE_VERSION_NUMBER: it comes after them, marked and with numbers of its
    own, so that a part added there and one added here never share a number.
    1 the input's memory between frames, 2 POKEY's pot scan, SKSTAT and
-   SERIN. A state without it loads as one always did. */
-#define MORE_NUMBER 2
+   SERIN, 3 the program loader's place. A state without it loads as one
+   always did. */
+#define MORE_NUMBER 3
 static const UBYTE more_mark[4] = {'M', 'O', 'R', 'E'};
 
 static void save_more(void)
@@ -510,6 +512,7 @@ static void save_more(void)
 	Retro_SaveUBYTE(&number, 1);
 	Retro_INPUT_StateSave();
 	Retro_POKEY_StateSaveMore();
+	Retro_BINLOAD_StateSave();
 }
 
 static void read_more(void)
@@ -532,6 +535,8 @@ static void read_more(void)
 	Retro_INPUT_StateRead();
 	if (number >= 2)
 		Retro_POKEY_StateReadMore();
+	if (number >= 3)
+		Retro_BINLOAD_StateRead();
 }
 
 int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)

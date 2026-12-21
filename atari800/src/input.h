@@ -96,6 +96,11 @@ int INPUT_Playingback(void);
 void INPUT_RecordInt(int i);
 int INPUT_PlaybackInt(void);
 
+#if defined(__LIBRETRO__)
+void Retro_INPUT_StateSave(void);
+void Retro_INPUT_StateRead(void);
+#endif
+
 #ifdef DREAMCAST
 extern int Atari_POT(int);
 #elif SDL2

@@ -39,5 +39,6 @@ void Retro_ReadUWORD(UWORD* data, int num);
 void Retro_ReadINT(int* data, int num);
 void Retro_SaveFNAME(const char* filename);
 void Retro_ReadFNAME(char* filename);
+void Retro_StateFail(void);
 #endif
 #endif /* STATESAV_H_ */

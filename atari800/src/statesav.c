@@ -59,6 +59,7 @@ int Retro_SaveState_Size = 0;
 #include "cassette.h"
 #include "cpu.h"
 #include "gtia.h"
+#include "input.h"
 #include "log.h"
 #include "pbi.h"
 #include "pia.h"
@@ -266,6 +267,13 @@ void Retro_SaveFNAME(const char* filename)
 	namelen = strlen(filename);
 	Retro_SaveUWORD(&namelen, 1);
 	Retro_SaveUBYTE((const UBYTE*)filename, namelen);
+}
+
+/* A part of a state that is read and makes no sense marks the whole state
+   as unreadable: the load then fails. */
+void Retro_StateFail(void)
+{
+	state_stream_error = true;
 }
 
 void Retro_ReadFNAME(char* filename)
@@ -486,6 +494,43 @@ void StateSav_ReadFNAME(char *filename)
 
 #if defined(__LIBRETRO__)
 
+/* What a state keeps beyond the parts above, which have the numbers of
+   SAVE_VERSION_NUMBER: it comes after them, marked and with numbers of its
+   own, so that a part added there and one added here never share a number.
+   1 the input's memory between frames. A state without it loads as one
+   always did. */
+#define MORE_NUMBER 1
+static const UBYTE more_mark[4] = {'M', 'O', 'R', 'E'};
+
+static void save_more(void)
+{
+	UBYTE number = MORE_NUMBER;
+
+	Retro_SaveUBYTE(more_mark, 4);
+	Retro_SaveUBYTE(&number, 1);
+	Retro_INPUT_StateSave();
+}
+
+static void read_more(void)
+{
+	UBYTE mark[4] = {0, 0, 0, 0};
+	UBYTE number = 0;
+
+	/* The state may end here, or be followed by whatever a frontend put
+	   after it. */
+	if (state_stream_error || memstream_pos(state_stream) + 5 > memstream_get_size(state_stream))
+		return;
+	Retro_ReadUBYTE(mark, 4);
+	if (memcmp(mark, more_mark, 4) != 0)
+		return;
+	Retro_ReadUBYTE(&number, 1);
+	if (number < 1 || number > MORE_NUMBER) {
+		Retro_StateFail();
+		return;
+	}
+	Retro_INPUT_StateRead();
+}
+
 int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)
 {
 	UBYTE StateVersion = SAVE_VERSION_NUMBER;
@@ -536,6 +581,7 @@ int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)
 #endif
 	Retro_CASSETTE_StateSave();
 	Retro_POKEYSND_StateSave();
+	save_more();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;
@@ -604,6 +650,7 @@ int Retro_ReadAtariState(const uint8_t* data, size_t size)
 		Retro_CASSETTE_StateRead();
 	if (StateVersion >= 12)
 		Retro_POKEYSND_StateRead();
+	read_more();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;

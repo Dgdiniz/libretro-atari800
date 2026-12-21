@@ -24,6 +24,7 @@
 
 #include "config.h"
 #include <stdio.h>
+#include <string.h>
 
 #include "atari.h"
 #include "binload.h"
@@ -33,6 +34,9 @@
 #include "log.h"
 #include "memory.h"
 #include "sio.h"
+#if defined(__LIBRETRO__)
+#include "statesav.h"
+#endif
 
 int BINLOAD_start_binloading = FALSE;
 int BINLOAD_loading_basic = 0;
@@ -52,6 +56,9 @@ static int init2e3 = FALSE;
 /* Indicates that we are currently not during loading of a segment. */
 static int segfinished = TRUE;
 int BINLOAD_pause_loading;
+
+/* The name of the file being loaded, so a save state can open it again. */
+static char bin_filename[FILENAME_MAX];
 
 /* Read a word from file */
 static int read_word(void)
@@ -195,6 +202,8 @@ int BINLOAD_Loader(const char *filename)
 		Log_print("binload: can't open \"%s\"", filename);
 		return FALSE;
 	}
+	strncpy(bin_filename, filename, sizeof(bin_filename) - 1);
+	bin_filename[sizeof(bin_filename) - 1] = '\0';
 	/* Avoid "BOOT ERROR" when loading a BASIC program */
 	if (SIO_drive_status[0] == SIO_NO_DISK)
 		SIO_DisableDrive(1);
@@ -222,3 +231,89 @@ int BINLOAD_Loader(const char *filename)
 	Log_print("binload: \"%s\" not recognized as a DOS or BASIC program", filename);
 	return FALSE;
 }
+
+#if defined(__LIBRETRO__)
+/* The loader's place goes in a save state: whether a program is being
+   loaded, from which file and how far into it, the segment being read, the
+   flags of the loading, and the escape code that calls the loader back
+   when the program's INIT routine returns. A program is loaded from its
+   file over several frames when it has INIT segments, and its first
+   segment a few frames after the machine starts: a state saved before a
+   segment was read, loaded after, left the loader at the end of the file,
+   and the program was never loaded. */
+void Retro_BINLOAD_StateSave(void)
+{
+	int open = BINLOAD_bin_file != NULL;
+	int position = open ? (int) ftell(BINLOAD_bin_file) : 0;
+	int elapsed = (int) instr_elapsed;
+	ESC_FunctionType function = ESC_GetFunction(ESC_BINLOADER_CONT);
+	int escape = function == loader_cont ? 1 : function == NULL ? 0 : 2;
+	UWORD escape_address = ESC_GetAddress(ESC_BINLOADER_CONT);
+
+	Retro_SaveINT(&open, 1);
+	if (open) {
+		Retro_SaveFNAME(bin_filename);
+		Retro_SaveINT(&position, 1);
+	}
+	Retro_SaveINT(&BINLOAD_start_binloading, 1);
+	Retro_SaveINT(&BINLOAD_loading_basic, 1);
+	Retro_SaveINT(&elapsed, 1);
+	Retro_SaveINT(&BINLOAD_wait_active, 1);
+	Retro_SaveUWORD(&from, 1);
+	Retro_SaveUWORD(&to, 1);
+	Retro_SaveINT(&init2e3, 1);
+	Retro_SaveINT(&segfinished, 1);
+	Retro_SaveINT(&escape, 1);
+	Retro_SaveUWORD(&escape_address, 1);
+}
+
+void Retro_BINLOAD_StateRead(void)
+{
+	int open = 0, position = 0, elapsed = 0, escape = 0;
+	UWORD escape_address = 0;
+	char filename[FILENAME_MAX];
+
+	filename[0] = '\0';
+	Retro_ReadINT(&open, 1);
+	if (open) {
+		Retro_ReadFNAME(filename);
+		Retro_ReadINT(&position, 1);
+	}
+	Retro_ReadINT(&BINLOAD_start_binloading, 1);
+	Retro_ReadINT(&BINLOAD_loading_basic, 1);
+	Retro_ReadINT(&elapsed, 1);
+	instr_elapsed = (unsigned int) elapsed;
+	Retro_ReadINT(&BINLOAD_wait_active, 1);
+	Retro_ReadUWORD(&from, 1);
+	Retro_ReadUWORD(&to, 1);
+	Retro_ReadINT(&init2e3, 1);
+	Retro_ReadINT(&segfinished, 1);
+	Retro_ReadINT(&escape, 1);
+	Retro_ReadUWORD(&escape_address, 1);
+
+	if (BINLOAD_bin_file != NULL && (!open || strcmp(filename, bin_filename) != 0)) {
+		fclose(BINLOAD_bin_file);
+		BINLOAD_bin_file = NULL;
+	}
+	if (open && filename[0] != '\0') {
+		if (BINLOAD_bin_file == NULL) {
+			BINLOAD_bin_file = fopen(filename, "rb");
+			if (BINLOAD_bin_file != NULL) {
+				strncpy(bin_filename, filename, sizeof(bin_filename) - 1);
+				bin_filename[sizeof(bin_filename) - 1] = '\0';
+			}
+			else
+				Log_print("binload: can't open \"%s\" again", filename);
+		}
+		if (BINLOAD_bin_file != NULL && fseek(BINLOAD_bin_file, position, SEEK_SET) != 0) {
+			fclose(BINLOAD_bin_file);
+			BINLOAD_bin_file = NULL;
+		}
+	}
+	/* Another loader's escape code (the H: device's) is left as it is. */
+	if (escape == 1)
+		ESC_Set(escape_address, ESC_BINLOADER_CONT, loader_cont);
+	else if (escape == 0)
+		ESC_Remove(ESC_BINLOADER_CONT);
+}
+#endif /* __LIBRETRO__ */

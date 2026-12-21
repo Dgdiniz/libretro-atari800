@@ -90,6 +90,15 @@ void ESC_AddEscRts2(UWORD address, UBYTE esc_code, ESC_FunctionType function);
 /* Unregisters an escape sequence. You must cleanup the Atari memory yourself. */
 void ESC_Remove(UBYTE esc_code);
 
+#if defined(__LIBRETRO__)
+/* An escape code's address and function, read for a save state, and set
+   again from one without writing the escape sequence into memory, which
+   the state's memory already holds. */
+UWORD ESC_GetAddress(UBYTE esc_code);
+ESC_FunctionType ESC_GetFunction(UBYTE esc_code);
+void ESC_Set(UWORD address, UBYTE esc_code, ESC_FunctionType function);
+#endif
+
 /* Handles an escape sequence. */
 void ESC_Run(UBYTE esc_code);
 

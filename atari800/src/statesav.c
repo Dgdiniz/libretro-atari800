@@ -54,6 +54,7 @@ int Retro_SaveState_Size = 0;
 #include "atari.h"
 #include "statesav.h"
 #include "antic.h"
+#include "binload.h"
 #include "cartridge.h"
 #include "cassette.h"
 #include "cpu.h"
@@ -79,7 +80,7 @@ int Retro_SaveState_Size = 0;
 #include "xep80.h"
 #endif
 
-#define SAVE_VERSION_NUMBER 14 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames, 13 the sound between frames, 14 POKEY's pot scan, SKSTAT and SERIN */
+#define SAVE_VERSION_NUMBER 15 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames, 13 the sound between frames, 14 POKEY's pot scan, SKSTAT and SERIN, 15 the program loader's place */
 
 #if defined(MEMCOMPR) || defined(LIBATARI800)
 /* libatari800 pretends to care about libz but it doesn't */
@@ -545,6 +546,7 @@ int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)
 	Retro_CASSETTE_StateSave();
 	Retro_INPUT_StateSave();
 	Retro_SOUND_StateSave();
+	Retro_BINLOAD_StateSave();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;
@@ -615,6 +617,8 @@ int Retro_ReadAtariState(const uint8_t* data, size_t size)
 		Retro_INPUT_StateRead();
 	if (StateVersion >= 13)
 		Retro_SOUND_StateRead();
+	if (StateVersion >= 15)
+		Retro_BINLOAD_StateRead();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;

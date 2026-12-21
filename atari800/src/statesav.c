@@ -497,9 +497,9 @@ void StateSav_ReadFNAME(char *filename)
 /* What a state keeps beyond the parts above, which have the numbers of
    SAVE_VERSION_NUMBER: it comes after them, marked and with numbers of its
    own, so that a part added there and one added here never share a number.
-   1 the input's memory between frames. A state without it loads as one
-   always did. */
-#define MORE_NUMBER 1
+   1 the input's memory between frames, 2 POKEY's pot scan, SKSTAT and
+   SERIN. A state without it loads as one always did. */
+#define MORE_NUMBER 2
 static const UBYTE more_mark[4] = {'M', 'O', 'R', 'E'};
 
 static void save_more(void)
@@ -509,6 +509,7 @@ static void save_more(void)
 	Retro_SaveUBYTE(more_mark, 4);
 	Retro_SaveUBYTE(&number, 1);
 	Retro_INPUT_StateSave();
+	Retro_POKEY_StateSaveMore();
 }
 
 static void read_more(void)
@@ -529,6 +530,8 @@ static void read_more(void)
 		return;
 	}
 	Retro_INPUT_StateRead();
+	if (number >= 2)
+		Retro_POKEY_StateReadMore();
 }
 
 int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)

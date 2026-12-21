@@ -65,6 +65,6 @@ void SIO_StateRead(void);
 
 #if defined(__LIBRETRO__)
 void Retro_SIO_StateSave(void);
-void Retro_SIO_StateRead(void);
+void Retro_SIO_StateRead(UBYTE version);
 #endif
 #endif	/* SIO_H_ */

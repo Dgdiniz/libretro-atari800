@@ -64,6 +64,7 @@ int Retro_SaveState_Size = 0;
 #include "pia.h"
 #include "pokey.h"
 #include "sio.h"
+#include "sound.h"
 #include "util.h"
 #ifdef PBI_MIO
 #include "pbi_mio.h"
@@ -78,7 +79,7 @@ int Retro_SaveState_Size = 0;
 #include "xep80.h"
 #endif
 
-#define SAVE_VERSION_NUMBER 12 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames */
+#define SAVE_VERSION_NUMBER 13 /* Version 9 adds Atari800_nframes, 10 GTIA_consol_override, 11 the tape's place, 12 the input's memory between frames, 13 the sound between frames */
 
 #if defined(MEMCOMPR) || defined(LIBATARI800)
 /* libatari800 pretends to care about libz but it doesn't */
@@ -266,6 +267,13 @@ void Retro_SaveFNAME(const char* filename)
 	namelen = strlen(filename);
 	Retro_SaveUWORD(&namelen, 1);
 	Retro_SaveUBYTE((const UBYTE*)filename, namelen);
+}
+
+/* A part of a state that is read and makes no sense marks the whole state
+   as unreadable: the load then fails. */
+void Retro_StateFail(void)
+{
+	state_stream_error = true;
 }
 
 void Retro_ReadFNAME(char* filename)
@@ -536,6 +544,7 @@ int Retro_SaveAtariState(uint8_t* data, size_t size, UBYTE SaveVerbose)
 #endif
 	Retro_CASSETTE_StateSave();
 	Retro_INPUT_StateSave();
+	Retro_SOUND_StateSave();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;
@@ -604,6 +613,8 @@ int Retro_ReadAtariState(const uint8_t* data, size_t size)
 		Retro_CASSETTE_StateRead();
 	if (StateVersion >= 12)
 		Retro_INPUT_StateRead();
+	if (StateVersion >= 13)
+		Retro_SOUND_StateRead();
 
 	memstream_close(state_stream); state_stream = NULL;
 	if (state_stream_error) return FALSE;

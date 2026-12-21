@@ -45,6 +45,9 @@
 #include "antic.h"
 #include "gtia.h"
 #include "util.h"
+#if defined(__LIBRETRO__)
+#include "statesav.h"
+#endif
 
 #ifdef WORDS_UNALIGNED_OK
 #  define READ_U32(x)     (*(ULONG *) (x))
@@ -327,6 +330,75 @@ int POKEYSND_UpdateProcessBuffer(void)
 #endif
 	return sndn;
 }
+
+#if defined(__LIBRETRO__)
+/* What the sound keeps between two updates goes in a save state: how far
+   the CPU has run since the last update, the samples made since then and
+   not yet taken (none between frames), and the state of the engine that
+   makes them. Writing POKEY's registers back as a state is loaded makes
+   samples of its own, from ticks counted on the clock of the instance that
+   loads it: they are replaced by what was saved. */
+void Retro_POKEYSND_StateSave(void)
+{
+	int ticks = (int) (ANTIC_CPU_CLOCK - prev_update_tick);
+	int sample_bytes = (POKEYSND_snd_flags & POKEYSND_BIT16) ? 2 : 1;
+	int samples = POKEYSND_process_buffer_fill / sample_bytes;
+	int engine = POKEYSND_enable_new_pokey ? 1 : 0;
+	int i;
+
+	Retro_SaveINT(&ticks, 1);
+	Retro_SaveINT(&sample_bytes, 1);
+	Retro_SaveINT(&samples, 1);
+	for (i = 0; i < samples; i++) {
+		if (sample_bytes == 2) {
+			UWORD sample = ((UWORD *) POKEYSND_process_buffer)[i];
+			Retro_SaveUWORD(&sample, 1);
+		}
+		else
+			Retro_SaveUBYTE(POKEYSND_process_buffer + i, 1);
+	}
+	Retro_SaveINT(&engine, 1);
+	if (engine)
+		MZPOKEYSND_StateSave();
+}
+
+void Retro_POKEYSND_StateRead(void)
+{
+	int ticks = 0, sample_bytes = 0, samples = 0, engine = 0;
+	int current_bytes = (POKEYSND_snd_flags & POKEYSND_BIT16) ? 2 : 1;
+	int fits;
+	int i;
+
+	Retro_ReadINT(&ticks, 1);
+	Retro_ReadINT(&sample_bytes, 1);
+	Retro_ReadINT(&samples, 1);
+	if (sample_bytes < 1 || sample_bytes > 2 || samples < 0 || samples > 65536) {
+		Retro_StateFail();
+		return;
+	}
+	fits = sample_bytes == current_bytes && POKEYSND_process_buffer != NULL
+		&& (unsigned int) (samples * sample_bytes) <= POKEYSND_process_buffer_length;
+	for (i = 0; i < samples; i++) {
+		if (sample_bytes == 2) {
+			UWORD sample = 0;
+			Retro_ReadUWORD(&sample, 1);
+			if (fits)
+				((UWORD *) POKEYSND_process_buffer)[i] = sample;
+		}
+		else {
+			UBYTE sample = 0;
+			Retro_ReadUBYTE(&sample, 1);
+			if (fits)
+				POKEYSND_process_buffer[i] = sample;
+		}
+	}
+	prev_update_tick = ANTIC_CPU_CLOCK - ticks;
+	POKEYSND_process_buffer_fill = fits ? (unsigned int) (samples * sample_bytes) : 0;
+	Retro_ReadINT(&engine, 1);
+	if (engine)
+		MZPOKEYSND_StateRead(POKEYSND_enable_new_pokey);
+}
+#endif /* __LIBRETRO__ */
 
 static void init_syncsound(void)
 {

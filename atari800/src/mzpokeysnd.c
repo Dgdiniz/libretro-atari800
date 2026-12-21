@@ -36,6 +36,10 @@
 #include "remez.h"
 #include "antic.h"
 #include "gtia.h"
+#if defined(__LIBRETRO__)
+#include <string.h>
+#include "statesav.h"
+#endif
 
 #define CONSOLE_VOL 8
 #ifdef NONLINEAR_MIXING
@@ -2394,6 +2398,263 @@ static void generate_sync(unsigned int num_ticks)
 			advance_ticks(pokey_states + i, num_ticks);
 	}
 }
+
+#if defined(__LIBRETRO__)
+/* The engine's state goes in a save state: what each chip holds (its
+   dividers, switches, polynomial positions, the output levels and the
+   changes of level still inside the resampling filter), where the next
+   sample falls between two ticks, and the dither's generator, so the
+   samples made after a loaded state are the ones made after the save. The
+   readout and event functions are not kept: they follow from the switches,
+   and are chosen again when the state is loaded. */
+
+static void save_double(double value)
+{
+	UBYTE raw[sizeof(double)];
+	UBYTE bytes[sizeof(double)];
+	int i;
+	memcpy(raw, &value, sizeof(double));
+	for (i = 0; i < (int) sizeof(double); i++)
+#ifdef WORDS_BIGENDIAN
+		bytes[i] = raw[sizeof(double) - 1 - i];
+#else
+		bytes[i] = raw[i];
+#endif
+	Retro_SaveUBYTE(bytes, sizeof(double));
+}
+
+static double read_double(void)
+{
+	UBYTE raw[sizeof(double)];
+	UBYTE bytes[sizeof(double)];
+	double value = 0.0;
+	int i;
+	memset(bytes, 0, sizeof(double));
+	Retro_ReadUBYTE(bytes, sizeof(double));
+	for (i = 0; i < (int) sizeof(double); i++)
+#ifdef WORDS_BIGENDIAN
+		raw[sizeof(double) - 1 - i] = bytes[i];
+#else
+		raw[i] = bytes[i];
+#endif
+	memcpy(&value, raw, sizeof(double));
+	return value;
+}
+
+static void save_qev(const qev_t* value)
+{
+#ifdef NONLINEAR_MIXING
+	save_double(*value);
+#else
+	Retro_SaveUBYTE(value, 1);
+#endif
+}
+
+static void read_qev(qev_t* value)
+{
+#ifdef NONLINEAR_MIXING
+	*value = read_double();
+#else
+	Retro_ReadUBYTE(value, 1);
+#endif
+}
+
+/* The fields of one chip that are whole numbers, in the order a state keeps
+   them. */
+static int chip_fields(PokeyState* ps, int** fields)
+{
+	int n = 0;
+	fields[n++] = &ps->curtick;
+	fields[n++] = &ps->poly4pos;
+	fields[n++] = &ps->poly5pos;
+	fields[n++] = &ps->poly17pos;
+	fields[n++] = &ps->poly9pos;
+	fields[n++] = &ps->mdivk;
+	fields[n++] = &ps->selpoly9;
+	fields[n++] = &ps->c0_hf;
+	fields[n++] = &ps->c1_f0;
+	fields[n++] = &ps->c2_hf;
+	fields[n++] = &ps->c3_f2;
+	fields[n++] = &ps->skctl;
+	fields[n++] = &ps->forcero;
+	fields[n++] = &ps->c0divpos;
+	fields[n++] = &ps->c0divstart;
+	fields[n++] = &ps->c0divstart_p;
+	fields[n++] = &ps->c0diva;
+	fields[n++] = &ps->c0t1;
+	fields[n++] = &ps->c0t2;
+	fields[n++] = &ps->c0t3;
+	fields[n++] = &ps->c0sw1;
+	fields[n++] = &ps->c0sw2;
+	fields[n++] = &ps->c0sw3;
+	fields[n++] = &ps->c0sw4;
+	fields[n++] = &ps->c0vo;
+#ifndef NONLINEAR_MIXING
+	fields[n++] = &ps->c0stop;
+#endif
+	fields[n++] = &ps->vol0;
+	fields[n++] = &ps->outvol_0;
+	fields[n++] = &ps->c1divpos;
+	fields[n++] = &ps->c1divstart;
+	fields[n++] = &ps->c1diva;
+	fields[n++] = &ps->c1t1;
+	fields[n++] = &ps->c1t2;
+	fields[n++] = &ps->c1t3;
+	fields[n++] = &ps->c1sw1;
+	fields[n++] = &ps->c1sw2;
+	fields[n++] = &ps->c1sw3;
+	fields[n++] = &ps->c1sw4;
+	fields[n++] = &ps->c1vo;
+#ifndef NONLINEAR_MIXING
+	fields[n++] = &ps->c1stop;
+#endif
+	fields[n++] = &ps->vol1;
+	fields[n++] = &ps->outvol_1;
+	fields[n++] = &ps->c2divpos;
+	fields[n++] = &ps->c2divstart;
+	fields[n++] = &ps->c2divstart_p;
+	fields[n++] = &ps->c2diva;
+	fields[n++] = &ps->c2t1;
+	fields[n++] = &ps->c2t2;
+	fields[n++] = &ps->c2sw1;
+	fields[n++] = &ps->c2sw2;
+	fields[n++] = &ps->c2sw3;
+	fields[n++] = &ps->c2vo;
+#ifndef NONLINEAR_MIXING
+	fields[n++] = &ps->c2stop;
+#endif
+	fields[n++] = &ps->vol2;
+	fields[n++] = &ps->outvol_2;
+	fields[n++] = &ps->c3divpos;
+	fields[n++] = &ps->c3divstart;
+	fields[n++] = &ps->c3diva;
+	fields[n++] = &ps->c3t1;
+	fields[n++] = &ps->c3t2;
+	fields[n++] = &ps->c3sw1;
+	fields[n++] = &ps->c3sw2;
+	fields[n++] = &ps->c3sw3;
+	fields[n++] = &ps->c3vo;
+#ifndef NONLINEAR_MIXING
+	fields[n++] = &ps->c3stop;
+#endif
+	fields[n++] = &ps->vol3;
+	fields[n++] = &ps->outvol_3;
+	fields[n++] = &ps->speaker;
+	return n;
+}
+
+#define CHIP_FIELDS_MAX 80
+
+void MZPOKEYSND_StateSave(void)
+{
+	int chips = num_cur_pokeys;
+	int size = filter_size;
+	UBYTE dither[4];
+	int c, i;
+
+	Retro_SaveINT(&chips, 1);
+	Retro_SaveINT(&size, 1);
+	save_double(samp_pos);
+	dither[0] = (UBYTE) (dither_state & 0xff);
+	dither[1] = (UBYTE) ((dither_state >> 8) & 0xff);
+	dither[2] = (UBYTE) ((dither_state >> 16) & 0xff);
+	dither[3] = (UBYTE) ((dither_state >> 24) & 0xff);
+	Retro_SaveUBYTE(dither, 4);
+
+	for (c = 0; c < chips; c++) {
+		PokeyState* ps = pokey_states + c;
+		int* fields[CHIP_FIELDS_MAX];
+		int n = chip_fields(ps, fields);
+		int pending = ps->qeend - ps->qebeg;
+		int at = ps->qebeg;
+
+		for (i = 0; i < n; i++)
+			Retro_SaveINT(fields[i], 1);
+		save_qev(&ps->outvol_all);
+		save_qev(&ps->ovola);
+		/* The changes still inside the filter, oldest first. */
+		if (pending < 0)
+			pending += filter_size;
+		Retro_SaveINT(&pending, 1);
+		for (i = 0; i < pending; i++) {
+			Retro_SaveINT(&ps->qet[at], 1);
+			save_qev(&ps->qev[at]);
+			if (++at >= filter_size)
+				at = 0;
+		}
+	}
+}
+
+/* Reads what MZPOKEYSND_StateSave() wrote. The engine takes it only when it
+   was saved by one set up as this one is (as many chips, the same filter);
+   otherwise it is read past and the engine left as it is. A state that does
+   not make sense is refused. */
+void MZPOKEYSND_StateRead(int apply)
+{
+	static PokeyState loaded[NPOKEYS];
+	int chips = 0, size = 0;
+	double loaded_samp_pos;
+	UBYTE dither[4];
+	unsigned long loaded_dither;
+	int c, i;
+
+	Retro_ReadINT(&chips, 1);
+	Retro_ReadINT(&size, 1);
+	if (chips < 0 || chips > NPOKEYS || size <= 0 || size > (int) (sizeof(loaded[0].qet) / sizeof(loaded[0].qet[0]))) {
+		Retro_StateFail();
+		return;
+	}
+	loaded_samp_pos = read_double();
+	memset(dither, 0, sizeof(dither));
+	Retro_ReadUBYTE(dither, 4);
+	loaded_dither = (unsigned long) dither[0] | ((unsigned long) dither[1] << 8)
+		| ((unsigned long) dither[2] << 16) | ((unsigned long) dither[3] << 24);
+
+	for (c = 0; c < chips; c++) {
+		PokeyState* ps = loaded + c;
+		int* fields[CHIP_FIELDS_MAX];
+		int n = chip_fields(ps, fields);
+		int pending = 0;
+
+		for (i = 0; i < n; i++)
+			Retro_ReadINT(fields[i], 1);
+		read_qev(&ps->outvol_all);
+		read_qev(&ps->ovola);
+		Retro_ReadINT(&pending, 1);
+		if (pending < 0 || pending >= size) {
+			Retro_StateFail();
+			return;
+		}
+		for (i = 0; i < pending; i++) {
+			Retro_ReadINT(&ps->qet[i], 1);
+			read_qev(&ps->qev[i]);
+			if (ps->curtick - ps->qet[i] < 0 || ps->curtick - ps->qet[i] >= size) {
+				Retro_StateFail();
+				return;
+			}
+		}
+		ps->qebeg = 0;
+		ps->qeend = pending;
+	}
+
+	if (!apply || chips != num_cur_pokeys || size != filter_size)
+		return;
+	for (c = 0; c < chips; c++) {
+		PokeyState* ps = pokey_states + c;
+		memcpy(ps, loaded + c, sizeof(PokeyState));
+		Update_readout_0(ps);
+		Update_readout_1(ps);
+		Update_readout_2(ps);
+		Update_readout_3(ps);
+		Update_event0(ps);
+		Update_event1(ps);
+		Update_event2(ps);
+		Update_event3(ps);
+	}
+	samp_pos = loaded_samp_pos;
+	dither_state = loaded_dither;
+}
+#endif /* __LIBRETRO__ */
 
 #ifdef CONSOLE_SOUND
 static void Update_consol_sound_mz( int set )

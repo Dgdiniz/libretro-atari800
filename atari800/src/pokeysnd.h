@@ -115,6 +115,10 @@ extern unsigned int POKEYSND_process_buffer_length;
 extern unsigned int POKEYSND_process_buffer_fill;
 extern void (*POKEYSND_GenerateSync)(unsigned int num_ticks);
 int POKEYSND_UpdateProcessBuffer(void);
+#if defined(__LIBRETRO__)
+void Retro_POKEYSND_StateSave(void);
+void Retro_POKEYSND_StateRead(void);
+#endif
 
 #ifdef __cplusplus
 }

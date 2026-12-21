@@ -94,4 +94,9 @@ double Sound_AdjustSpeed(void);
    (0 <= NUM < UINT_MAX). */
 unsigned int Sound_NextPow2(unsigned int num);
 
+#if defined(__LIBRETRO__)
+void Retro_SOUND_StateSave(void);
+void Retro_SOUND_StateRead(void);
+#endif
+
 #endif /* SOUND_H_ */

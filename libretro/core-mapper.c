@@ -158,10 +158,12 @@ void retro_sound_update(void)
 {
    /* Number of samples this frame. Audio is generated at a fixed 44100 Hz
     * but the frame rate is the (non-integer) Atari FPS, so a fixed
-    * per-frame count drifts against the true rate. Accumulate the
-    * fractional remainder and emit floor() each frame, carrying the rest,
-    * so the long-run output rate is exactly 44100 / fps. */
-   static double sample_accumulator = 0.0;
+    * per-frame count drifts against the true rate. The frame hands on the
+    * whole samples between the end of the frame before it and its own end,
+    * counted on the machine's frame counter, so the long-run output rate is
+    * exactly 44100 / fps. The counter is in a save state: a frame run again
+    * after a loaded state hands on as many samples as it did the first
+    * time. */
    static int16_t out[2048 * 2];           /* interleaved L/R, generous */
    const double fps   = (CURRENT_TV == Atari800_TV_PAL)
                         ? Atari800_FPS_PAL : Atari800_FPS_NTSC;
@@ -172,9 +174,11 @@ void retro_sound_update(void)
    if (UI_is_active)
       return;
 
-   sample_accumulator += exact;
-   frames = (int)sample_accumulator;       /* whole samples to emit now */
-   sample_accumulator -= frames;
+   if (Atari800_nframes > 0)
+      frames = (int)(floor((double)Atari800_nframes * exact)
+                   - floor((double)(Atari800_nframes - 1) * exact));
+   else
+      frames = (int)exact;
 
    if (frames <= 0)
       return;

@@ -32,6 +32,10 @@
 #include "platform.h"
 #include "pokeysnd.h"
 #include "util.h"
+#if defined(__LIBRETRO__)
+#include <string.h>
+#include "statesav.h"
+#endif
 #ifdef AUDIO_RECORDING
 #include "file_export.h"
 #endif
@@ -296,11 +300,13 @@ void Sound_Continue(void)
 	}
 }
 
+/* The last frame of samples handed on, repeated if the buffer runs dry. */
+static UBYTE last_frame[MAX_FRAME_SIZE];
+
 /* Fills buffer BUFFER with SIZE bytes of audio samples. */
 static void FillBuffer(UBYTE *buffer, unsigned int size)
 {
 	unsigned int new_read_pos;
-	static UBYTE last_frame[MAX_FRAME_SIZE];
 	unsigned int bytes_per_frame = Sound_out.channels * Sound_out.sample_size;
 	unsigned int to_write = sync_write_pos - sync_read_pos;
 
@@ -480,6 +486,104 @@ static void UpdateSyncBuffer(void)
 		sync_write_pos -= sync_buffer_size;
 	PLATFORM_SoundUnlock();
 }
+
+#if defined(__LIBRETRO__)
+static void save_sample(const UBYTE *at, int sample_size)
+{
+	if (sample_size == 2) {
+		UWORD sample;
+		memcpy(&sample, at, 2);
+		Retro_SaveUWORD(&sample, 1);
+	}
+	else
+		Retro_SaveUBYTE(at, 1);
+}
+
+static void read_sample(UBYTE *at, int sample_size)
+{
+	if (sample_size == 2) {
+		UWORD sample = 0;
+		Retro_ReadUWORD(&sample, 1);
+		if (at)
+			memcpy(at, &sample, 2);
+	}
+	else {
+		UBYTE sample = 0;
+		Retro_ReadUBYTE(&sample, 1);
+		if (at)
+			*at = sample;
+	}
+}
+
+/* The sound between frames goes in a save state: the samples made and not
+   yet handed on, which the output plays Sound_latency later, the last frame
+   handed on, and what POKEY's sound keeps. A load otherwise left the
+   samples of the frames before it, and the frames after it sounded as the
+   instance had been, not as the frames that followed the save. */
+void Retro_SOUND_StateSave(void)
+{
+	int format[3];
+	int sample_size = Sound_out.sample_size;
+	int samples = 0;
+	int frame_samples = 0;
+	int i;
+
+	format[0] = Sound_out.freq;
+	format[1] = Sound_out.channels;
+	format[2] = sample_size;
+	Retro_SaveINT(format, 3);
+	if (sync_buffer != NULL && sample_size > 0) {
+		samples = (sync_write_pos - sync_read_pos) / sample_size;
+		frame_samples = Sound_out.channels;
+	}
+	Retro_SaveINT(&samples, 1);
+	for (i = 0; i < samples; i++)
+		save_sample(sync_buffer + (sync_read_pos + i * sample_size) % sync_buffer_size, sample_size);
+	Retro_SaveINT(&frame_samples, 1);
+	for (i = 0; i < frame_samples; i++)
+		save_sample(last_frame + i * sample_size, sample_size);
+	Retro_POKEYSND_StateSave();
+}
+
+/* Reads what Retro_SOUND_StateSave() wrote. The samples are taken only by an
+   output set up as the one that saved them; otherwise they are read past. */
+void Retro_SOUND_StateRead(void)
+{
+	int format[3] = { 0, 0, 0 };
+	int samples = 0;
+	int frame_samples = 0;
+	int fits;
+	int i;
+
+	Retro_ReadINT(format, 3);
+	if (format[2] < 1 || format[2] > MAX_SAMPLE_SIZE) {
+		Retro_StateFail();
+		return;
+	}
+	Retro_ReadINT(&samples, 1);
+	if (samples < 0 || samples > (1 << 20)) {
+		Retro_StateFail();
+		return;
+	}
+	fits = sync_buffer != NULL && format[0] == (int) Sound_out.freq
+		&& format[1] == (int) Sound_out.channels && format[2] == (int) Sound_out.sample_size
+		&& (unsigned int) (samples * format[2]) <= sync_buffer_size;
+	for (i = 0; i < samples; i++)
+		read_sample(fits ? sync_buffer + i * format[2] : NULL, format[2]);
+	if (fits) {
+		sync_read_pos = 0;
+		sync_write_pos = samples * format[2];
+	}
+	Retro_ReadINT(&frame_samples, 1);
+	if (frame_samples < 0 || frame_samples * format[2] > MAX_FRAME_SIZE) {
+		Retro_StateFail();
+		return;
+	}
+	for (i = 0; i < frame_samples; i++)
+		read_sample(fits ? last_frame + i * format[2] : NULL, format[2]);
+	Retro_POKEYSND_StateRead();
+}
+#endif /* __LIBRETRO__ */
 
 void Sound_Update(void)
 {

@@ -51,6 +51,9 @@
 #ifdef NETSIO
 #include "netsio.h"
 #endif /* NETSIO */
+#ifdef __LIBRETRO__
+#include "savedisk.h"
+#endif
 
 #undef DEBUG_PRO
 #undef DEBUG_VAPI
@@ -174,6 +177,11 @@ char SIO_filename[SIO_MAX_DRIVES][FILENAME_MAX];
 
 Util_tmpbufdef(static, sio_tmpbuf[SIO_MAX_DRIVES])
 
+#ifdef __LIBRETRO__
+/* Whether the drive has open the copy of its disk that writes go to. */
+static int in_copy[SIO_MAX_DRIVES];
+#endif
+
 int SIO_last_op;
 int SIO_last_op_time = 0;
 int SIO_last_drive;
@@ -236,6 +244,22 @@ int SIO_Mount(int diskno, const char *filename, int b_open_readonly)
 	SIO_Dismount(diskno);
 
 	/* open file */
+#ifdef __LIBRETRO__
+	in_copy[diskno - 1] = FALSE;
+	if (savedisk_covers(filename)) {
+		/* The player's file is never written: the first write makes a copy of
+		   it, opened in its place from then on. One whose kept changes do not
+		   open is write-protected, so that the program is told. */
+		const char *copy = savedisk_copy(filename);
+		f = Util_fopen(copy != NULL ? copy : filename, copy != NULL ? "rb+" : "rb", sio_tmpbuf[diskno - 1]);
+		if (f == NULL)
+			return FALSE;
+		in_copy[diskno - 1] = copy != NULL;
+		if (b_open_readonly || savedisk_is_damaged(filename))
+			status = SIO_READ_ONLY;
+	}
+	else
+#endif
 	if (!b_open_readonly)
 		f = Util_fopen(filename, "rb+", sio_tmpbuf[diskno - 1]);
 	if (f == NULL) {
@@ -831,6 +855,26 @@ int SIO_ReadSector(int unit, int sector, UBYTE *buffer)
 	return 'C';
 }
 
+#ifdef __LIBRETRO__
+/* Has the drive go on in the copy of its disk, made for its first write. */
+static int write_in_copy(int unit)
+{
+	const char *copy;
+	FILE *f;
+
+	if (in_copy[unit] || !savedisk_covers(SIO_filename[unit]))
+		return TRUE;
+	copy = savedisk_make_copy(SIO_filename[unit]);
+	f = copy != NULL ? fopen(copy, "rb+") : NULL;
+	if (f == NULL)
+		return FALSE;
+	Util_fclose(disk[unit], sio_tmpbuf[unit]);
+	disk[unit] = f;
+	in_copy[unit] = TRUE;
+	return TRUE;
+}
+#endif
+
 int SIO_WriteSector(int unit, int sector, const UBYTE *buffer)
 {
 	int size;
@@ -891,8 +935,18 @@ int SIO_WriteSector(int unit, int sector, const UBYTE *buffer)
 #endif			
 	} 
 #endif
+#ifdef __LIBRETRO__
+	if (!write_in_copy(unit))
+		return 'E';
+#endif
 	size = SeekSector(unit, sector);
 	fwrite(buffer, 1, size, disk[unit]);
+#ifdef __LIBRETRO__
+	if (in_copy[unit]) {
+		fflush(disk[unit]);
+		savedisk_written(SIO_filename[unit]);
+	}
+#endif
 	io_success[unit] = 0;
 	return 'C';
 }
@@ -925,9 +979,17 @@ int SIO_FormatDisk(int unit, UBYTE *buffer, int sectsize, int sectcount)
 	if (sectsize == 256 && save_boot_sectors_type != BOOT_SECTORS_LOGICAL)
 		bootsectsize = 256;
 	bootsectcount = sectcount < 3 ? sectcount : 3;
+#ifdef __LIBRETRO__
+	if (!write_in_copy(unit))
+		return 'E';
+#endif
 	/* Umount the file and open it in "wb" mode (it will truncate the file) */
 	SIO_Dismount(unit + 1);
+#ifdef __LIBRETRO__
+	f = fopen(savedisk_copy(fname) != NULL ? savedisk_copy(fname) : fname, "wb");
+#else
 	f = fopen(fname, "wb");
+#endif
 	if (f == NULL) {
 		Log_print("SIO_FormatDisk: failed to open %s for writing", fname);
 		return 'E';
@@ -956,6 +1018,9 @@ int SIO_FormatDisk(int unit, UBYTE *buffer, int sectsize, int sectcount)
 		fwrite(buffer, 1, sectsize, f);
 	/* Close file and mount the disk back */
 	fclose(f);
+#ifdef __LIBRETRO__
+	savedisk_written(fname);
+#endif
 	SIO_Mount(unit + 1, fname, FALSE);
 	/* We want to keep the current PHYSICAL/SIO2PC boot sectors type
 	   (since the image is blank it can't be figured out by SIO_Mount) */
@@ -1976,6 +2041,23 @@ vim:ts=4:sw=4:
 */
 
 #if defined(__LIBRETRO__)
+/* Mounts again a disk whose copy was made since it was mounted: what an
+   earlier session kept may be laid down once the disk is in its drive. */
+void Retro_SIO_OpenCopies(void)
+{
+	int i;
+
+	for (i = 0; i < SIO_MAX_DRIVES; i++) {
+		char filename[FILENAME_MAX];
+
+		if (disk[i] == NULL || in_copy[i] || !savedisk_covers(SIO_filename[i])
+		 || (savedisk_copy(SIO_filename[i]) == NULL && !savedisk_is_damaged(SIO_filename[i])))
+			continue;
+		strcpy(filename, SIO_filename[i]);
+		SIO_Mount(i + 1, filename, FALSE);
+	}
+}
+
 void Retro_SIO_StateSave(void)
 {
 	int i;

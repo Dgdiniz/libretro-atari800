@@ -10,7 +10,9 @@
 
 // DISK CONTROL
 #include "retro_disk_control.h"
+#include "retro_files.h"
 #include "retro_vfs.h"
+#include "savedisk.h"
 static dc_storage* dc;
 
 #include "akey.h"
@@ -346,6 +348,8 @@ void UpdateExternalPalette(void)
 
 extern void SIO_Dismount(int diskno);
 extern int SIO_Mount(int diskno, const char* filename, int b_open_readonly);
+extern void SIO_Exit(void);
+extern void Retro_SIO_OpenCopies(void);
 extern void CART_Remove(void);
 extern int CASSETTE_Insert(const char* filename);
 extern void CASSETTE_Remove(void);
@@ -452,6 +456,7 @@ static bool retro_set_eject_state(bool ejected)
             else
             {
                 SIO_Dismount(1);
+                savedisk_store();
                 log_cb(RETRO_LOG_INFO,"[retro_set_eject_state] Disk (%d/%d) ejected: %s\n", dc->index + 1, dc->count, dc->names[dc->index]);
             }
         }
@@ -1915,11 +1920,41 @@ int Retro_PollEvent(void);
 void retro_virtualkb(void);
 extern int SHOWKEY;
 
+/* What games write on their disks is kept in the save directory, see
+ * savedisk.c. */
+static bool saved_disks_open = false;
+
+static void register_saved_disks(void)
+{
+    char work_directory[RETRO_PATH_MAX];
+    unsigned i;
+
+    snprintf(work_directory, sizeof(work_directory), "%s/TEMP", retro_save_directory ? retro_save_directory : "");
+    savedisk_set_directories(retro_save_directory, work_directory);
+
+    /* Disks of the same bytes are told apart by their place in the set. */
+    for (i = 0; dc && i < dc->count; i++)
+        if (dc->files[i] && dc_get_image_type(dc->files[i]) == DC_IMAGE_TYPE_FLOPPY)
+            savedisk_covers(dc->files[i]);
+}
+
+/* Once, as the machine goes on for the first time: a frontend may lay the
+ * saves down after the game is loaded. */
+static void open_saved_disks(void)
+{
+    if (saved_disks_open)
+        return;
+    saved_disks_open = true;
+    savedisk_bring_back();
+    Retro_SIO_OpenCopies();
+}
+
 void retro_run(void)
 {
     bool updated = false;
 
     libretro_runloop_active = 1;
+    open_saved_disks();
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
         update_variables();
@@ -1966,6 +2001,9 @@ void retro_run(void)
         if (SHOWKEY == 1)
             retro_virtualkb();
     }
+
+    if (savedisk_due())
+        savedisk_store();
 
     video_cb(Retro_Screen, retrow, retroh, retrow << PIXEL_BYTES);
 }
@@ -2056,6 +2094,8 @@ bool retro_load_game(const struct retro_game_info* info)
     //sprintf(msg, "File type detected=%i\n", fileType);
     //retro_message(msg, 10000, 0);
 
+    register_saved_disks();
+
     /* One-time emulator init now runs synchronously (no fiber). After
      * this returns the core is ready and retro_run() will drive frames. */
     libretro_emu_init_run();
@@ -2076,6 +2116,11 @@ bool retro_load_game(const struct retro_game_info* info)
 void retro_unload_game(void) {
 
     pauseg = -1;
+
+    /* The drives let go of their disks, and what was written is kept. */
+    SIO_Exit();
+    savedisk_reset();
+    saved_disks_open = false;
 }
 
 unsigned retro_get_region(void)
@@ -2116,6 +2161,7 @@ bool retro_unserialize(const void* data_, size_t size)
 {
     int returned_size;
 
+    open_saved_disks();
     returned_size = Retro_ReadAtariState(data_, size);
 
     return returned_size;
